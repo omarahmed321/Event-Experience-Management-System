@@ -11,6 +11,16 @@ CREATE TABLE VENUE (
     PRIMARY KEY (Venue_id)
 );
 
+-- VENUE_HALL (Complex of VENUE)
+CREATE TABLE VENUE_HALL (
+    Venue_id   INT NOT NULL,
+    Hall_no    INT NOT NULL,
+    Hall_name  VARCHAR(50),
+    Capacity   INT NOT NULL,
+    PRIMARY KEY (Venue_id, Hall_no),
+    CONSTRAINT FK_VENUE_HALL_VENUE FOREIGN KEY (Venue_id) REFERENCES VENUE (Venue_id)  -- Complex
+);
+
 -- EVENT (strong entity, superclass)
 CREATE TABLE EVENT (
     Event_id        INT NOT NULL,
@@ -20,7 +30,19 @@ CREATE TABLE EVENT (
     End_datetime    DATETIME NOT NULL,
     Venue_id        INT NOT NULL,
     Hall_no         INT NOT NULL,
-    PRIMARY KEY (Event_id)
+    PRIMARY KEY (Event_id),
+    CONSTRAINT FK_EVENT_VENUE FOREIGN KEY (Venue_id) REFERENCES VENUE (Venue_id),  -- 1:N HOSTS
+    CONSTRAINT FK_EVENT_VENUE_HALL FOREIGN KEY (Venue_id, Hall_no) REFERENCES VENUE_HALL (Venue_id, Hall_no)  -- the event's hall must exist in VENUE_HALL
+);
+
+-- EVENT_TICKET_TYPE (Complex of EVENT)
+CREATE TABLE EVENT_TICKET_TYPE (
+    Event_id  INT NOT NULL,
+    Tier      VARCHAR(20) NOT NULL,
+    Price     DECIMAL(10,2) NOT NULL,
+    Quantity  INT NOT NULL,
+    PRIMARY KEY (Event_id, Tier),
+    CONSTRAINT FK_TICKET_TYPE_EVENT FOREIGN KEY (Event_id) REFERENCES EVENT (Event_id)  -- Complex
 );
 
 -- EMPLOYEE (strong entity)
@@ -92,7 +114,10 @@ CREATE TABLE BOOKING (
     Status          VARCHAR(20) NOT NULL,
     Attendee_id     INT NOT NULL,
     Event_id        INT NOT NULL,
-    PRIMARY KEY (Booking_id)
+    PRIMARY KEY (Booking_id),
+    CONSTRAINT FK_BOOKING_ATTENDEE FOREIGN KEY (Attendee_id) REFERENCES ATTENDEE (Attendee_id),  -- 1:N MAKES
+    CONSTRAINT FK_BOOKING_EVENT FOREIGN KEY (Event_id) REFERENCES EVENT (Event_id),  -- 1:N BOOKED_FOR
+    CONSTRAINT FK_BOOKING_TICKET_TYPE FOREIGN KEY (Event_id, Tier) REFERENCES EVENT_TICKET_TYPE (Event_id, Tier)  -- the booked tier must exist for that event
 );
 
 -- VENDOR (strong entity, superclass)
@@ -113,7 +138,8 @@ CREATE TABLE CONCERT (
     Genre             VARCHAR(30),
     Is_standing       BIT,
     Sound_check_time  DATETIME,
-    PRIMARY KEY (Event_id)
+    PRIMARY KEY (Event_id),
+    CONSTRAINT FK_CONCERT_EVENT FOREIGN KEY (Event_id) REFERENCES EVENT (Event_id)  -- subclass -> superclass
 );
 
 -- CONFERENCE (subclass of EVENT)
@@ -124,7 +150,8 @@ CREATE TABLE CONFERENCE (
     Has_livestream   BIT,
     Proceedings_url  VARCHAR(200),
     Language         VARCHAR(30),
-    PRIMARY KEY (Event_id)
+    PRIMARY KEY (Event_id),
+    CONSTRAINT FK_CONFERENCE_EVENT FOREIGN KEY (Event_id) REFERENCES EVENT (Event_id)  -- subclass -> superclass
 );
 
 -- WORKSHOP (subclass of EVENT)
@@ -134,7 +161,8 @@ CREATE TABLE WORKSHOP (
     Max_participants   INT NOT NULL,
     Instructor_name    VARCHAR(60),
     Gives_certificate  BIT,
-    PRIMARY KEY (Event_id)
+    PRIMARY KEY (Event_id),
+    CONSTRAINT FK_WORKSHOP_EVENT FOREIGN KEY (Event_id) REFERENCES EVENT (Event_id)  -- subclass -> superclass
 );
 
 -- FOOD_VENDOR (subclass of VENDOR)
@@ -144,7 +172,8 @@ CREATE TABLE FOOD_VENDOR (
     Health_cert_no  VARCHAR(30) NOT NULL,
     Has_seating     BIT,
     Avg_meal_price  DECIMAL(8,2),
-    PRIMARY KEY (Vendor_id)
+    PRIMARY KEY (Vendor_id),
+    CONSTRAINT FK_FOOD_VENDOR_VENDOR FOREIGN KEY (Vendor_id) REFERENCES VENDOR (Vendor_id)  -- subclass -> superclass
 );
 
 -- MERCH_VENDOR (subclass of VENDOR)
@@ -154,7 +183,8 @@ CREATE TABLE MERCH_VENDOR (
     Avg_item_price     DECIMAL(8,2),
     Is_official_merch  BIT,
     Stock_units        INT,
-    PRIMARY KEY (Vendor_id)
+    PRIMARY KEY (Vendor_id),
+    CONSTRAINT FK_MERCH_VENDOR_VENDOR FOREIGN KEY (Vendor_id) REFERENCES VENDOR (Vendor_id)  -- subclass -> superclass
 );
 
 -- FEEDBACK (weak entity, owner ATTENDEE)
@@ -166,7 +196,9 @@ CREATE TABLE FEEDBACK (
     Comment          VARCHAR(500),
     Submitted_at     DATETIME NOT NULL,
     Would_recommend  BIT,
-    PRIMARY KEY (Attendee_id, Feedback_no)
+    PRIMARY KEY (Attendee_id, Feedback_no),
+    CONSTRAINT FK_FEEDBACK_ATTENDEE FOREIGN KEY (Attendee_id) REFERENCES ATTENDEE (Attendee_id)
+        ON DELETE CASCADE  -- weak entity, identifying relationship GIVES
 );
 
 -- WORKS_AT (junction: EMPLOYEE - EVENT)
@@ -175,7 +207,9 @@ CREATE TABLE WORKS_AT (
     Event_id     INT NOT NULL,
     Role         VARCHAR(50) NOT NULL,
     Shift_hours  DECIMAL(4,1),
-    PRIMARY KEY (Employee_id, Event_id)
+    PRIMARY KEY (Employee_id, Event_id),
+    CONSTRAINT FK_WORKS_AT_EMPLOYEE FOREIGN KEY (Employee_id) REFERENCES EMPLOYEE (Employee_id),  -- junction WORKS_AT
+    CONSTRAINT FK_WORKS_AT_EVENT FOREIGN KEY (Event_id) REFERENCES EVENT (Event_id)  -- junction WORKS_AT
 );
 
 -- FEATURES (junction: CONFERENCE - SPEAKER)
@@ -184,7 +218,9 @@ CREATE TABLE FEATURES (
     Speaker_id     INT NOT NULL,
     Talk_title     VARCHAR(150) NOT NULL,
     Slot_time      DATETIME NOT NULL,
-    PRIMARY KEY (Conference_id, Speaker_id)
+    PRIMARY KEY (Conference_id, Speaker_id),
+    CONSTRAINT FK_FEATURES_CONFERENCE FOREIGN KEY (Conference_id) REFERENCES CONFERENCE (Event_id),  -- junction FEATURES
+    CONSTRAINT FK_FEATURES_SPEAKER FOREIGN KEY (Speaker_id) REFERENCES SPEAKER (Speaker_id)  -- junction FEATURES
 );
 
 -- PERFORMS (junction: CONCERT - BAND)
@@ -193,7 +229,9 @@ CREATE TABLE PERFORMS (
     Band_id     INT NOT NULL,
     Set_order   INT NOT NULL,
     Set_time    DATETIME,
-    PRIMARY KEY (Concert_id, Band_id)
+    PRIMARY KEY (Concert_id, Band_id),
+    CONSTRAINT FK_PERFORMS_CONCERT FOREIGN KEY (Concert_id) REFERENCES CONCERT (Event_id),  -- junction PERFORMS
+    CONSTRAINT FK_PERFORMS_BAND FOREIGN KEY (Band_id) REFERENCES BAND (Band_id)  -- junction PERFORMS
 );
 
 -- SPONSORS (junction: SPONSOR - EVENT)
@@ -202,7 +240,9 @@ CREATE TABLE SPONSORS (
     Event_id    INT NOT NULL,
     Package     VARCHAR(20) NOT NULL,
     Amount      DECIMAL(12,2) NOT NULL,
-    PRIMARY KEY (Sponsor_id, Event_id)
+    PRIMARY KEY (Sponsor_id, Event_id),
+    CONSTRAINT FK_SPONSORS_SPONSOR FOREIGN KEY (Sponsor_id) REFERENCES SPONSOR (Sponsor_id),  -- junction SPONSORS
+    CONSTRAINT FK_SPONSORS_EVENT FOREIGN KEY (Event_id) REFERENCES EVENT (Event_id)  -- junction SPONSORS
 );
 
 -- RENTS_STALL (junction: VENDOR - EVENT)
@@ -211,118 +251,115 @@ CREATE TABLE RENTS_STALL (
     Event_id   INT NOT NULL,
     Stall_no   VARCHAR(10) NOT NULL,
     Fee        DECIMAL(10,2) NOT NULL,
-    PRIMARY KEY (Vendor_id, Event_id)
+    PRIMARY KEY (Vendor_id, Event_id),
+    CONSTRAINT FK_RENTS_STALL_VENDOR FOREIGN KEY (Vendor_id) REFERENCES VENDOR (Vendor_id),  -- junction RENTS_STALL
+    CONSTRAINT FK_RENTS_STALL_EVENT FOREIGN KEY (Event_id) REFERENCES EVENT (Event_id)  -- junction RENTS_STALL
 );
 
 -- VENUE_PHONE (multivalued of VENUE)
 CREATE TABLE VENUE_PHONE (
     Venue_id  INT NOT NULL,
     Phone     VARCHAR(20) NOT NULL,
-    PRIMARY KEY (Venue_id, Phone)
-);
-
--- VENUE_HALL (multivalued of VENUE)
-CREATE TABLE VENUE_HALL (
-    Venue_id   INT NOT NULL,
-    Hall_no    INT NOT NULL,
-    Hall_name  VARCHAR(50),
-    Capacity   INT NOT NULL,
-    PRIMARY KEY (Venue_id, Hall_no)
+    PRIMARY KEY (Venue_id, Phone),
+    CONSTRAINT FK_VENUE_PHONE_VENUE FOREIGN KEY (Venue_id) REFERENCES VENUE (Venue_id)  -- multivalued
 );
 
 -- EVENT_TAG (multivalued of EVENT)
 CREATE TABLE EVENT_TAG (
     Event_id  INT NOT NULL,
     Tag       VARCHAR(30) NOT NULL,
-    PRIMARY KEY (Event_id, Tag)
-);
-
--- EVENT_TICKET_TYPE (multivalued of EVENT)
-CREATE TABLE EVENT_TICKET_TYPE (
-    Event_id  INT NOT NULL,
-    Tier      VARCHAR(20) NOT NULL,
-    Price     DECIMAL(10,2) NOT NULL,
-    Quantity  INT NOT NULL,
-    PRIMARY KEY (Event_id, Tier)
+    PRIMARY KEY (Event_id, Tag),
+    CONSTRAINT FK_EVENT_TAG_EVENT FOREIGN KEY (Event_id) REFERENCES EVENT (Event_id)  -- multivalued
 );
 
 -- EMPLOYEE_PHONE (multivalued of EMPLOYEE)
 CREATE TABLE EMPLOYEE_PHONE (
     Employee_id  INT NOT NULL,
     Phone        VARCHAR(20) NOT NULL,
-    PRIMARY KEY (Employee_id, Phone)
+    PRIMARY KEY (Employee_id, Phone),
+    CONSTRAINT FK_EMPLOYEE_PHONE_EMPLOYEE FOREIGN KEY (Employee_id) REFERENCES EMPLOYEE (Employee_id)  -- multivalued
 );
 
 -- SPEAKER_EXPERTISE (multivalued of SPEAKER)
 CREATE TABLE SPEAKER_EXPERTISE (
     Speaker_id  INT NOT NULL,
     Expertise   VARCHAR(50) NOT NULL,
-    PRIMARY KEY (Speaker_id, Expertise)
+    PRIMARY KEY (Speaker_id, Expertise),
+    CONSTRAINT FK_EXPERTISE_SPEAKER FOREIGN KEY (Speaker_id) REFERENCES SPEAKER (Speaker_id)  -- multivalued
 );
 
 -- BAND_MEMBER (multivalued of BAND)
 CREATE TABLE BAND_MEMBER (
     Band_id      INT NOT NULL,
     Member_name  VARCHAR(60) NOT NULL,
-    PRIMARY KEY (Band_id, Member_name)
+    PRIMARY KEY (Band_id, Member_name),
+    CONSTRAINT FK_MEMBER_BAND FOREIGN KEY (Band_id) REFERENCES BAND (Band_id)  -- multivalued
 );
 
 -- SPONSOR_SOCIAL_LINK (multivalued of SPONSOR)
 CREATE TABLE SPONSOR_SOCIAL_LINK (
     Sponsor_id   INT NOT NULL,
     Social_link  VARCHAR(150) NOT NULL,
-    PRIMARY KEY (Sponsor_id, Social_link)
+    PRIMARY KEY (Sponsor_id, Social_link),
+    CONSTRAINT FK_SOCIAL_LINK_SPONSOR FOREIGN KEY (Sponsor_id) REFERENCES SPONSOR (Sponsor_id)  -- multivalued
 );
 
 -- ATTENDEE_PHONE (multivalued of ATTENDEE)
 CREATE TABLE ATTENDEE_PHONE (
     Attendee_id  INT NOT NULL,
     Phone        VARCHAR(20) NOT NULL,
-    PRIMARY KEY (Attendee_id, Phone)
+    PRIMARY KEY (Attendee_id, Phone),
+    CONSTRAINT FK_ATTENDEE_PHONE_ATTENDEE FOREIGN KEY (Attendee_id) REFERENCES ATTENDEE (Attendee_id)  -- multivalued
 );
 
--- ATTENDEE_PAST_EVENT (multivalued of ATTENDEE)
+-- ATTENDEE_PAST_EVENT (Complex of ATTENDEE)
 CREATE TABLE ATTENDEE_PAST_EVENT (
     Attendee_id  INT NOT NULL,
     Event_name   VARCHAR(100) NOT NULL,
     Year         INT NOT NULL,
     Rating       INT,
-    PRIMARY KEY (Attendee_id, Event_name, Year)
+    PRIMARY KEY (Attendee_id, Event_name, Year),
+    CONSTRAINT FK_PAST_EVENT_ATTENDEE FOREIGN KEY (Attendee_id) REFERENCES ATTENDEE (Attendee_id)  -- Complex
 );
 
 -- VENDOR_PAYMENT_METHOD (multivalued of VENDOR)
 CREATE TABLE VENDOR_PAYMENT_METHOD (
     Vendor_id       INT NOT NULL,
     Payment_method  VARCHAR(20) NOT NULL,
-    PRIMARY KEY (Vendor_id, Payment_method)
+    PRIMARY KEY (Vendor_id, Payment_method),
+    CONSTRAINT FK_PAYMENT_METHOD_VENDOR FOREIGN KEY (Vendor_id) REFERENCES VENDOR (Vendor_id)  -- multivalued
 );
 
 -- CONCERT_OPENING_ACT (multivalued of CONCERT)
 CREATE TABLE CONCERT_OPENING_ACT (
     Event_id     INT NOT NULL,
     Opening_act  VARCHAR(60) NOT NULL,
-    PRIMARY KEY (Event_id, Opening_act)
+    PRIMARY KEY (Event_id, Opening_act),
+    CONSTRAINT FK_OPENING_ACT_CONCERT FOREIGN KEY (Event_id) REFERENCES CONCERT (Event_id)  -- multivalued
 );
 
 -- WORKSHOP_MATERIAL (multivalued of WORKSHOP)
 CREATE TABLE WORKSHOP_MATERIAL (
     Event_id  INT NOT NULL,
     Material  VARCHAR(50) NOT NULL,
-    PRIMARY KEY (Event_id, Material)
+    PRIMARY KEY (Event_id, Material),
+    CONSTRAINT FK_MATERIAL_WORKSHOP FOREIGN KEY (Event_id) REFERENCES WORKSHOP (Event_id)  -- multivalued
 );
 
 -- FOOD_VENDOR_DIETARY_OPTION (multivalued of FOOD_VENDOR)
 CREATE TABLE FOOD_VENDOR_DIETARY_OPTION (
     Vendor_id       INT NOT NULL,
     Dietary_option  VARCHAR(30) NOT NULL,
-    PRIMARY KEY (Vendor_id, Dietary_option)
+    PRIMARY KEY (Vendor_id, Dietary_option),
+    CONSTRAINT FK_DIETARY_FOOD_VENDOR FOREIGN KEY (Vendor_id) REFERENCES FOOD_VENDOR (Vendor_id)  -- multivalued
 );
 
 -- MERCH_VENDOR_PRODUCT_TYPE (multivalued of MERCH_VENDOR)
 CREATE TABLE MERCH_VENDOR_PRODUCT_TYPE (
     Vendor_id     INT NOT NULL,
     Product_type  VARCHAR(30) NOT NULL,
-    PRIMARY KEY (Vendor_id, Product_type)
+    PRIMARY KEY (Vendor_id, Product_type),
+    CONSTRAINT FK_PRODUCT_TYPE_MERCH_VENDOR FOREIGN KEY (Vendor_id) REFERENCES MERCH_VENDOR (Vendor_id)  -- multivalued
 );
 
 -- FEEDBACK_HIGHLIGHT (multivalued of FEEDBACK)
@@ -330,7 +367,9 @@ CREATE TABLE FEEDBACK_HIGHLIGHT (
     Attendee_id  INT NOT NULL,
     Feedback_no  INT NOT NULL,
     Highlight    VARCHAR(60) NOT NULL,
-    PRIMARY KEY (Attendee_id, Feedback_no, Highlight)
+    PRIMARY KEY (Attendee_id, Feedback_no, Highlight),
+    CONSTRAINT FK_HIGHLIGHT_FEEDBACK FOREIGN KEY (Attendee_id, Feedback_no) REFERENCES FEEDBACK (Attendee_id, Feedback_no)
+        ON DELETE CASCADE  -- multivalued
 );
 
 -- -------------------------- DATA --------------------------
@@ -343,6 +382,15 @@ INSERT INTO VENUE VALUES
     (4, 'tech hub', 'main st', 'giza', '12512', 800),
     (5, 'city stage', 'ramses st', 'cairo', '11512', 2500),
     (6, 'capital arena', 'central st', 'new capital', '11513', 4000);
+
+-- VENUE_HALL (multivalued of VENUE)
+INSERT INTO VENUE_HALL VALUES
+    (1, 1, 'main hall', 3000),
+    (1, 2, 'small hall', 1500),
+    (2, 1, 'main hall', 1200),
+    (3, 1, 'main hall', 3000),
+    (4, 1, 'main hall', 500),
+    (5, 1, 'main hall', 2000);
 
 -- EVENT (strong entity, superclass)
 INSERT INTO EVENT VALUES
@@ -364,6 +412,15 @@ INSERT INTO EVENT VALUES
     (116, 'public speaking', 'workshop', '20270220 10:00', '20270220 13:00', 2, 1),
     (117, 'ui design', 'workshop', '20270303 10:00', '20270303 13:00', 4, 1),
     (118, 'python basics', 'workshop', '20270315 10:00', '20270315 13:00', 1, 2);
+
+-- EVENT_TICKET_TYPE (multivalued of EVENT)
+INSERT INTO EVENT_TICKET_TYPE VALUES
+    (101, 'regular', 350, 500),
+    (102, 'regular', 300, 400),
+    (103, 'vip', 900, 50),
+    (107, 'vip', 1200, 30),
+    (108, 'regular', 250, 200),
+    (113, 'regular', 150, 30);
 
 -- EMPLOYEE (strong entity)
 INSERT INTO EMPLOYEE VALUES
@@ -538,15 +595,6 @@ INSERT INTO VENUE_PHONE VALUES
     (5, '01055555555'),
     (6, '01066666666');
 
--- VENUE_HALL (multivalued of VENUE)
-INSERT INTO VENUE_HALL VALUES
-    (1, 1, 'main hall', 3000),
-    (1, 2, 'small hall', 1500),
-    (2, 1, 'main hall', 1200),
-    (3, 1, 'main hall', 3000),
-    (4, 1, 'main hall', 500),
-    (5, 1, 'main hall', 2000);
-
 -- EVENT_TAG (multivalued of EVENT)
 INSERT INTO EVENT_TAG VALUES
     (101, 'music'),
@@ -555,15 +603,6 @@ INSERT INTO EVENT_TAG VALUES
     (107, 'tech'),
     (108, 'ai'),
     (113, 'coding');
-
--- EVENT_TICKET_TYPE (multivalued of EVENT)
-INSERT INTO EVENT_TICKET_TYPE VALUES
-    (101, 'regular', 350, 500),
-    (102, 'regular', 300, 400),
-    (103, 'vip', 900, 50),
-    (107, 'vip', 1200, 30),
-    (108, 'regular', 250, 200),
-    (113, 'regular', 150, 30);
 
 -- EMPLOYEE_PHONE (multivalued of EMPLOYEE)
 INSERT INTO EMPLOYEE_PHONE VALUES
