@@ -720,6 +720,31 @@ insert into feedbackHighlight values
     (5, 1, 'band');
 
 -- OmarAhmed 268064 (Team Leader)
+-- altar
+-- first altar checking if the participants is greater than zero
+alter table workshop add constraint checkWorkshopMax check (maxParticipants > 0);
+
+-- second alter checking if the skill level is one of the 3 levels
+alter table workshop add constraint checkWorkshopSkillLevel check (skillLevel in('intermediate','beginner','advanced'));
+
+-- third checking if there is at least one track in conference
+alter table conference add constraint checkConferenceTrack check (trackCount >= 1);
+
+-- fourth adding email attribute to speaker
+alter table speaker add email varchar(100);
+
+-- fivth changing the talktitle into varchar(200) 
+alter table features alter column talkTitle varchar(200) not null;
+
+-- sixth droping the old fk and adding it again with on delete cascade so if a conference is deleted its talks get deleted too
+alter table features drop constraint fkFeaturesConference;
+alter table features add constraint fkFeaturesConference foreign key (conferenceId) references conference (eventId) on delete cascade;
+
+-- seventh removing bio from speaker because it is shown on the conference website now
+alter table speaker drop column bio;
+
+
+-- Queries
 -- first query get all talks in conferences that has a livestream with the speaker and time so the streaming team know when each talk goes live
 select event.title,speaker.fname+' '+speaker.lname as 'speaker fullname'
 ,speaker.organization,features.talkTitle,features.slotTime 
@@ -730,4 +755,8 @@ join speaker on features.speakerId = speaker.speakerId
 where conference.hasLivestream =1
 order by features.slotTime;
 
--- second query
+-- second query get the workshops that has no materials yet so we can call the instructor before the workshop
+select event.title, workshop.instructorName,event.startDatetime 
+from workshop join event on workshop.eventId=event.eventId
+left join workshopMaterial on workshop.eventId = workshopMaterial.eventId
+where workshopMaterial.material is null;
