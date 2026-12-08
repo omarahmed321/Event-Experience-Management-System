@@ -723,8 +723,8 @@ insert into feedbackHighlight values
 
 -- OmarAhmed (Team Leader)
 -- ============================================================
--- ALTERS
--- ============================================================
+-- alters
+-- =====================================================
 -- first altar checking if the participants is greater than zero
 alter table workshop add constraint checkWorkshopMax check (maxParticipants > 0);
 
@@ -747,9 +747,9 @@ alter table features add constraint fkFeaturesConference foreign key (conference
 -- seventh removing bio from speaker because it is shown on the conference website now
 alter table speaker drop column bio;
 
--- ============================================================
--- TRIGGERS
--- ============================================================
+-- ===========================================================
+-- triggers
+-- =========================================================
 -- talkAudit table saves every talk that someone tries to add and if it was added or rejected
 create table talkAudit (
     conferenceId  int,
@@ -854,9 +854,9 @@ delete from workshopMaterial where eventId = 113 and material = 'charger';
 select * from workshopAudit;
 GO
 
--- ============================================================
--- QUERIES
--- ============================================================
+-- ======================================================
+-- queries
+-- =======================================================
 -- first query get all talks in conferences that has a livestream with the speaker and time so the streaming team know when each talk goes live
 select event.title,speaker.fname+' '+speaker.lname as 'speaker fullname'
 ,speaker.organization,features.talkTitle,features.slotTime 
