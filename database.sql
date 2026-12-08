@@ -719,8 +719,12 @@ insert into feedbackHighlight values
     (4, 1, 'instructor'),
     (5, 1, 'band');
 
--- OmarAhmed 268064 (Team Leader)
--- altar
+-- ------------------------- OMAR AHMED -------------------------
+
+-- OmarAhmed (Team Leader)
+-- ============================================================
+-- ALTERS
+-- ============================================================
 -- first altar checking if the participants is greater than zero
 alter table workshop add constraint checkWorkshopMax check (maxParticipants > 0);
 
@@ -743,8 +747,116 @@ alter table features add constraint fkFeaturesConference foreign key (conference
 -- seventh removing bio from speaker because it is shown on the conference website now
 alter table speaker drop column bio;
 
+-- ============================================================
+-- TRIGGERS
+-- ============================================================
+-- talkAudit table saves every talk that someone tries to add and if it was added or rejected
+create table talkAudit (
+    conferenceId  int,
+    speakerId     int,
+    talkTitle     varchar(200),
+    auditMsg      varchar(50),
+    auditDate     datetime
+);
+GO
 
--- Queries
+-- a speaker cant have more than 2 talks so we dont overload the same speaker
+-- when a new talk is added we count the speaker talks and if they are more than 2 we delete the new talk then save what happend in talkAudit
+create trigger trgSpeakerMaxTalks
+on features
+for insert
+as
+declare @confId int;
+declare @speakerId int;
+declare @title varchar(200);
+declare @msg varchar(50);
+select @confId = i.conferenceId from inserted i;
+select @speakerId = i.speakerId from inserted i;
+select @title = i.talkTitle from inserted i;
+if (select count(*) from features where speakerId = @speakerId) > 2
+begin
+    delete from features where conferenceId = @confId and speakerId = @speakerId;
+    select @msg = 'rejected: speaker has 2 talks already';
+end
+else
+    select @msg = 'talk added';
+insert into talkAudit values (@confId, @speakerId, @title, @msg, getdate());
+print 'trigger executed';
+GO
+
+-- testing the trigger
+-- rejected because karim fathy has 2 talks already
+insert into features values (110, 1, 'cloud payments', '20270220 15:00');
+-- added because tamer nabil has 1 talk only
+insert into features values (111, 3, 'health and energy', '20270303 14:00');
+select * from talkAudit;
+GO
+
+-- workshopAudit table saves every change happens on the workshops and their materials
+create table workshopAudit (
+    eventId    int,
+    auditMsg   varchar(100),
+    auditDate  datetime
+);
+GO
+
+-- logs every new material added to a workshop
+create trigger trgMaterialInsert
+on workshopMaterial
+for insert
+as
+declare @id int;
+declare @material varchar(50);
+declare @msg varchar(100);
+select @id = i.eventId from inserted i;
+select @material = i.material from inserted i;
+select @msg = 'material added: ' + @material;
+insert into workshopAudit values (@id, @msg, getdate());
+print 'insert trigger executed';
+GO
+
+-- logs every change in the workshop seats with the old and new number
+create trigger trgWorkshopUpdate
+on workshop
+for update
+as
+declare @id int;
+declare @oldMax int;
+declare @newMax int;
+declare @msg varchar(100);
+select @id = i.eventId from inserted i;
+select @oldMax = d.maxParticipants from deleted d;
+select @newMax = i.maxParticipants from inserted i;
+select @msg = 'seats changed from ' + cast(@oldMax as varchar(10)) + ' to ' + cast(@newMax as varchar(10));
+insert into workshopAudit values (@id, @msg, getdate());
+print 'update trigger executed';
+GO
+
+-- logs every material removed from a workshop
+create trigger trgMaterialDelete
+on workshopMaterial
+for delete
+as
+declare @id int;
+declare @material varchar(50);
+declare @msg varchar(100);
+select @id = d.eventId from deleted d;
+select @material = d.material from deleted d;
+select @msg = 'material removed: ' + @material;
+insert into workshopAudit values (@id, @msg, getdate());
+print 'delete trigger executed';
+GO
+
+-- testing the triggers
+insert into workshopMaterial values (113, 'charger');
+update workshop set maxParticipants = 35 where eventId = 113;
+delete from workshopMaterial where eventId = 113 and material = 'charger';
+select * from workshopAudit;
+GO
+
+-- ============================================================
+-- QUERIES
+-- ============================================================
 -- first query get all talks in conferences that has a livestream with the speaker and time so the streaming team know when each talk goes live
 select event.title,speaker.fname+' '+speaker.lname as 'speaker fullname'
 ,speaker.organization,features.talkTitle,features.slotTime 
@@ -760,3 +872,644 @@ select event.title, workshop.instructorName,event.startDatetime
 from workshop join event on workshop.eventId=event.eventId
 left join workshopMaterial on workshop.eventId = workshopMaterial.eventId
 where workshopMaterial.material is null;
+
+-- third query count the talks and the different conferences for every speaker and show only the ones with more than one talk so we dont overload the same speaker
+select speaker.fname+' '+speaker.lname as 'speaker fullname', count(features.talkTitle) as 'talks', count(distinct features.conferenceId) as 'conferences'
+from features right join speaker on features.speakerId = speaker.speakerId
+group by speaker.fname, speaker.lname
+having count(features.talkTitle) > 1;
+
+-- fourth query show conferences that has no speaker yet and speakers that has no talk yet in one list so we can match them before publishing the program
+select event.title, features.talkTitle, speaker.fname+' '+speaker.lname as 'speaker fullname'
+from conference join event on conference.eventId = event.eventId
+full join features on conference.eventId = features.conferenceId
+full join speaker on features.speakerId = speaker.speakerId;
+
+-- fifth query get the talks in the same conference that start less than 60 minutes apart so we can change one of them
+select event.title, f1.talkTitle as 'first talk', f2.talkTitle as 'second talk', datediff(minute, f1.slotTime, f2.slotTime) as 'minutes apart'
+from features f1
+join features f2 on f1.conferenceId = f2.conferenceId
+join event on f1.conferenceId = event.eventId
+where f1.slotTime < f2.slotTime and datediff(minute, f1.slotTime, f2.slotTime) < 60;
+
+-- sixth query get the workshops that has more seats than the average workshop so we give them bigger rooms
+select event.title, workshop.maxParticipants
+from workshop join event on workshop.eventId = event.eventId
+where workshop.maxParticipants > (select avg(maxParticipants) from workshop);
+
+-- seventh query get the smallest and the biggest number of seats in the beginner workshops that has basics in their name so we book rooms that fit them
+select min(workshop.maxParticipants) as 'smallest workshop', max(workshop.maxParticipants) as 'biggest workshop'
+from workshop join event on workshop.eventId = event.eventId
+where event.title like '%basics%';
+
+-- ------------------------- YOUSSEF HANI -------------------------
+
+--Youssef Hani
+----------------------------------------------------------------------
+-- 1- Payment Receipts: The goal is to list of completed ticket payments to issue invoices, for the finance employees
+----------------------------------------------------------------------
+
+SELECT
+    a.fname + ' ' + a.lname AS 'Full name',
+    e.title AS [Event title],
+    b.tier,
+    b.quantity * b.unitPrice AS 'Total Paid'
+FROM booking b
+JOIN attendee a ON b.attendeeId = a.attendeeId
+JOIN event e ON b.eventId = e.eventId
+WHERE b.status = 'paid'
+ORDER BY [Total Paid] DESC;
+
+----------------------------------------------------------------------
+-- 2- Feedback Reminders: Marketing wants to email attendees who actually paid for a ticket and attended an event, 
+---but haven't submitted any feedback yet, so they can send a reminder, so they make a feedback.
+----------------------------------------------------------------------
+
+SELECT
+    a.attendeeId,
+    a.fname,
+    a.lname,
+    a.email
+FROM attendee a
+WHERE EXISTS (
+    SELECT *
+    FROM booking b
+    WHERE b.attendeeId = a.attendeeId
+      AND b.status = 'paid'
+)
+AND NOT EXISTS (
+    SELECT *
+    FROM feedback f
+    WHERE f.attendeeId = a.attendeeId
+);
+
+----------------------------------------------------------------------
+-- 3- Events Needing Improvement: Event organizers want to spot underperforming events by checking how many reviews each event got, 
+-- its average rating, and how many attendees would recommend it, focusing only on events averaging below
+----------------------------------------------------------------------
+
+SELECT
+    e.eventId,
+    e.title AS 'Event Title',
+    COUNT(f.feedbackNo) AS 'Review Count',
+    AVG(CAST(f.rating AS DECIMAL(4,2))) AS 'Average Rating',
+    SUM(CASE WHEN f.wouldRecommend = 1 THEN 1 ELSE 0 END) AS 'Recommended Count'
+FROM event e
+JOIN feedback f ON e.title = f.eventTitle
+GROUP BY e.eventId, e.title
+HAVING AVG(CAST(f.rating AS DECIMAL(4,2))) < 4
+ORDER BY [Average Rating] ASC;
+
+-----------------------------------------------------------------------
+-- 4- Payment Follow-Up: The operations team needs to follow up on 'pending' bookings made within a given date window and get each attendee's phone number,
+--while still including attendees without a phone number so the team can reach out by email instead.
+----------------------------------------------------------------------
+SELECT
+    a.attendeeId,
+    a.fname + ' ' + a.lname AS 'Full name',
+    a.email,
+    b.bookingId,
+    b.bookingDate,
+    b.status,
+    ap.phone
+FROM booking b
+JOIN attendee a ON b.attendeeId = a.attendeeId
+LEFT JOIN attendeePhone ap ON a.attendeeId = ap.attendeeId
+WHERE b.status = 'pending'
+  AND b.bookingDate >= '2026-12-01 00:00:00'
+  AND b.bookingDate <  '2026-12-08 00:00:00'
+ORDER BY b.bookingDate, a.attendeeId;
+
+-----------------------------------------------------------------------
+-- 5- Group Discount: The goal is to find pairs of attendees who booked the same event and ticket tier (without cancelling) 
+---so they can offer both a group discount on future bookings.
+----------------------------------------------------------------------
+SELECT
+    e.eventId,
+    title AS 'Event Title',
+    b1.tier AS 'Tier',
+    a1.attendeeId AS 'Attendee 1 ID',
+    a1.fname + ' ' + a1.lname AS 'Attendee 1 Name',
+    a2.attendeeId AS 'Attendee 2 ID',
+    a2.fname + ' ' + a2.lname AS 'Attendee 2 Name'
+FROM booking b1
+JOIN booking b2
+    ON b1.eventId = b2.eventId
+   AND b1.tier = b2.tier
+   AND b1.attendeeId < b2.attendeeId
+JOIN attendee a1 ON b1.attendeeId = a1.attendeeId
+JOIN attendee a2 ON b2.attendeeId = a2.attendeeId
+JOIN event e ON b1.eventId = e.eventId
+WHERE b1.status != 'cancelled'
+  AND b2.status != 'cancelled'
+ORDER BY e.eventId, b1.tier, a1.attendeeId, a2.attendeeId;
+
+------------------------------------------------------------------------
+-- ALTERS --
+------------------------------------------------------------------------
+-- 1- To check for the access level and prevent unwanted values
+ALTER TABLE attendee
+ADD CONSTRAINT chkAttendeeAccessLevel
+CHECK (accessLevel IN ('general', 'vip', 'press'));
+
+-------------------------------------------------------------------------
+-- 2-To make the phone field hold more numbers
+ALTER TABLE attendeePhone
+ALTER COLUMN phone VARCHAR(25) NOT NULL;
+
+-------------------------------------------------------------------------
+-- 3- To limit the rating from 1 to 5 only 
+ALTER TABLE attendeePastEvent
+ADD CONSTRAINT checkPastEventRating
+CHECK (rating BETWEEN 1 AND 5);
+-------------------------------------------------------------------------
+-- 4- To make sure that the quanitity isn't below 0 and cheking the status and preventing invalid inputs
+ALTER TABLE booking
+ADD CONSTRAINT checkBookingQuantity
+CHECK (quantity > 0);
+
+ALTER TABLE booking
+ADD CONSTRAINT checkBookingStatus
+CHECK (status IN ('pending', 'paid', 'cancelled'));
+-------------------------------------------------------------------------
+-- 5- To limit the rating between 1 and 5 for the feedback
+ALTER TABLE feedback
+ADD CONSTRAINT checkFeedbackRating
+CHECK (rating BETWEEN 1 AND 5);
+-------------------------------------------------------------------------
+-- 6- To increase the length of the feedback so the user comment freely
+ALTER TABLE feedbackHighlight
+ALTER COLUMN highlight VARCHAR(100) NOT NULL;
+-------------------------------------------------------------------------
+-- TRIGGERS --
+-------------------------------------------------------------------------
+CREATE TABLE Auditing
+(
+    Table_name VARCHAR(50),
+    Record_id INT,
+    Audit_msg VARCHAR(100),
+    Audit_date DATE
+);
+GO
+
+----------------------------------------------------------------------
+-- 1. attendee (FOR INSERT)
+----------------------------------------------------------------------
+CREATE TRIGGER trg_attendee_insert
+ON attendee
+FOR INSERT
+AS
+declare @id INT;
+declare @fname VARCHAR(50);
+declare @lname VARCHAR(50);
+declare @msg VARCHAR(100);
+select @id = i.attendeeId from inserted i;
+select @fname = i.fname from inserted i;
+select @lname = i.lname from inserted i;
+select @msg = 'Insert trigger executed for ' + @fname + ' ' + @lname;
+INSERT INTO Auditing
+VALUES ('attendee', @id, @msg, getdate());
+PRINT 'Trigger successfully executed'
+GO
+
+----------------------------------------------------------------------
+-- 2. attendee (FOR UPDATE)
+----------------------------------------------------------------------
+CREATE TRIGGER trg_attendee_update
+ON attendee
+FOR UPDATE
+AS
+declare @id INT;
+declare @fname VARCHAR(50);
+declare @lname VARCHAR(50);
+declare @accessLevel VARCHAR(20);
+declare @msg VARCHAR(100);
+select @id = i.attendeeId from inserted i;
+select @fname = i.fname from inserted i;
+select @lname = i.lname from inserted i;
+select @accessLevel = i.accessLevel from inserted i;
+select @msg = 'Update trigger executed for ' + @fname + ' ' + @lname + ' (' + ISNULL(@accessLevel, 'none') + ')';
+INSERT INTO Auditing
+VALUES ('attendee', @id, @msg, getdate());
+PRINT 'Trigger successfully executed'
+GO
+----------------------------------------------------------------------
+-- 3. attendee (FOR DELETE)
+----------------------------------------------------------------------
+CREATE TRIGGER trg_attendee_delete
+ON attendee
+FOR DELETE
+AS
+declare @id INT;
+declare @fname VARCHAR(50);
+declare @lname VARCHAR(50);
+declare @msg VARCHAR(100);
+select @id = d.attendeeId from deleted d;
+select @fname = d.fname from deleted d;
+select @lname = d.lname from deleted d;
+select @msg = 'Delete trigger executed for ' + @fname + ' ' + @lname;
+INSERT INTO Auditing
+VALUES ('attendee', @id, @msg, getdate());
+PRINT 'Trigger successfully executed'
+GO
+----------------------------------------------------------------------
+-- 4. attendeePhone (FOR INSERT)
+----------------------------------------------------------------------
+CREATE TRIGGER trg_attendeePhone_insert
+ON attendeePhone
+FOR INSERT
+AS
+declare @id INT;
+declare @phone VARCHAR(25);
+declare @msg VARCHAR(100);
+select @id = i.attendeeId from inserted i;
+select @phone = i.phone from inserted i;
+select @msg = 'Insert trigger executed with phone ' + @phone;
+INSERT INTO Auditing
+VALUES ('attendeePhone', @id, @msg, getdate());
+PRINT 'Trigger successfully executed'
+GO
+
+----------------------------------------------------------------------
+-- 5. attendeePastEvent (FOR DELETE)
+----------------------------------------------------------------------
+CREATE TRIGGER trg_attendeePastEvent_delete
+ON attendeePastEvent
+FOR DELETE
+AS
+declare @id INT;
+declare @event VARCHAR(100);
+declare @msg VARCHAR(100);
+select @id = d.attendeeId from deleted d;
+select @event = d.eventName from deleted d;
+select @msg = 'Delete trigger executed for ' + @event;
+INSERT INTO Auditing
+VALUES ('attendeePastEvent', @id, @msg, getdate());
+PRINT 'Trigger successfully executed'
+GO
+
+----------------------------------------------------------------------
+-- 6. booking (FOR UPDATE)
+----------------------------------------------------------------------
+CREATE TRIGGER trg_booking_update
+ON booking
+FOR UPDATE
+AS
+declare @id INT;
+declare @status VARCHAR(20);
+declare @msg VARCHAR(100);
+select @id = i.bookingId from inserted i;
+select @status = i.status from inserted i;
+select @msg = 'Update trigger executed; status: ' + @status;
+INSERT INTO Auditing
+VALUES ('booking', @id, @msg, getdate());
+PRINT 'Trigger successfully executed'
+GO
+
+----------------------------------------------------------------------
+-- 7. feedback (FOR INSERT)
+----------------------------------------------------------------------
+CREATE TRIGGER trg_feedback_insert
+ON feedback
+FOR INSERT
+AS
+declare @id INT;
+declare @rating INT;
+declare @msg VARCHAR(100);
+select @id = i.attendeeId from inserted i;
+select @rating = i.rating from inserted i;
+select @msg = 'Insert trigger executed; rating: ' + CAST(@rating AS VARCHAR(10));
+INSERT INTO Auditing
+VALUES ('feedback', @id, @msg, getdate());
+PRINT 'Trigger successfully executed'
+GO
+
+----------------------------------------------------------------------
+-- 8. feedbackHighlight (FOR INSERT)
+----------------------------------------------------------------------
+CREATE TRIGGER trg_feedbackHighlight_insert
+ON feedbackHighlight
+FOR INSERT
+AS
+declare @id INT;
+declare @highlight VARCHAR(100);
+declare @msg VARCHAR(100);
+select @id = i.attendeeId from inserted i;
+select @highlight = i.highlight from inserted i;
+select @msg = 'Insert trigger executed; highlight: ' + @highlight;
+INSERT INTO Auditing
+VALUES ('feedbackHighlight', @id, @msg, getdate());
+PRINT 'Trigger successfully executed'
+GO
+----------------------------------------------------------------------
+-- For testing Triggers
+----------------------------------------------------------------------
+-- Insert test
+INSERT INTO attendee (attendeeId, fname, lname, email, badgeNo, accessLevel)
+VALUES (10, 'omar', 'hassan', 'omar@gmail.com', 'b1010', 'general');
+-- Update test
+UPDATE attendee
+SET accessLevel = 'vip'
+WHERE attendeeId = 10;
+-- DELETE test
+DELETE FROM attendeePastEvent WHERE attendeeId = 10;
+DELETE FROM attendee
+WHERE attendeeId = 10;
+-----------------------------------------------------------------------
+
+-- ------------------------- MUSTAFA MOHAMED -------------------------
+
+/* =========================
+			Mustafa
+   ========================= */
+/* =========================
+   ALTER TABLES
+   ========================= */
+
+-- 1. Increase the size of the manager phone number
+ALTER TABLE band
+ALTER COLUMN managerPhone VARCHAR(25) NULL;
+
+
+-- 2. Make sure that the set order is always greater than zero
+ALTER TABLE performs
+ADD CONSTRAINT check_set_order CHECK (setOrder > 0);
+
+
+-- 3. Drop the old foreign key constraint
+ALTER TABLE performs
+DROP CONSTRAINT fkPerformsConcert;
+
+
+-- 4. Add the foreign key again with ON DELETE CASCADE
+ALTER TABLE performs
+ADD CONSTRAINT fkPerformsConcert
+FOREIGN KEY (concertId) REFERENCES concert(eventId)
+ON DELETE CASCADE;
+
+
+-- 5. Make sure that the sponsorship amount is greater than zero
+ALTER TABLE sponsors
+ADD CONSTRAINT check_sponsorship_amount CHECK (amount > 0);
+
+
+-- Query One
+SELECT
+    event.title,
+    venue.name,
+    band.bandName,
+    band.genre,
+    performs.setOrder,
+    performs.setTime
+FROM concert, event, venue, performs, band
+WHERE concert.eventId = event.eventId
+AND event.venueId = venue.venueId
+AND concert.eventId = performs.concertId
+AND performs.bandId = band.bandId
+ORDER BY event.title, performs.setOrder;
+
+
+-- Query Two
+SELECT
+    event.eventId,
+    event.title,
+    concert.genre,
+    event.startDatetime
+FROM concert
+JOIN event
+ON concert.eventId = event.eventId
+LEFT OUTER JOIN performs
+ON concert.eventId = performs.concertId
+WHERE performs.bandId IS NULL;
+
+
+-- Query Three
+SELECT
+    sponsor.sponsorId,
+    sponsor.companyName,
+    COUNT(sponsors.eventId) AS NumberOfEvents,
+    ISNULL(SUM(sponsors.amount), 0) AS TotalAmount
+FROM sponsors
+RIGHT OUTER JOIN sponsor
+ON sponsor.sponsorId = sponsors.sponsorId
+GROUP BY sponsor.sponsorId, sponsor.companyName
+HAVING ISNULL(SUM(sponsors.amount), 0) > 20000
+ORDER BY TotalAmount DESC;
+
+
+-- Query Four
+SELECT
+    band.bandId,
+    band.bandName,
+    band.genre,
+    bandMember.memberName
+FROM band
+FULL OUTER JOIN bandMember
+ON band.bandId = bandMember.bandId
+WHERE band.genre IN ('rock', 'jazz', 'indie')
+ORDER BY band.bandName;
+
+
+-- Query Five
+SELECT
+    event.title,
+    band1.bandName AS FirstBand,
+    band2.bandName AS SecondBand,
+    performs1.setTime AS FirstSetTime,
+    performs2.setTime AS SecondSetTime
+FROM performs performs1,
+     performs performs2,
+     event,
+     band band1,
+     band band2
+WHERE performs1.concertId = performs2.concertId
+AND performs1.bandId = band1.bandId
+AND performs2.bandId = band2.bandId
+AND performs1.concertId = event.eventId
+AND performs1.setTime < performs2.setTime
+AND DATEDIFF(MINUTE, performs1.setTime, performs2.setTime) < 120
+ORDER BY event.title;
+
+
+-- Query Six
+SELECT DISTINCT
+    sponsor.sponsorId,
+    sponsor.companyName,
+    sponsors.amount,
+    sponsors.package
+FROM sponsor, sponsors, concert
+WHERE sponsor.sponsorId = sponsors.sponsorId
+AND sponsors.eventId = concert.eventId
+AND sponsors.amount >
+(
+    SELECT AVG(amount)
+    FROM sponsors
+)
+ORDER BY sponsors.amount DESC;
+
+-- Update and Delete
+-- valu upgraded its fintech day deal to platinum and paid 20% more
+UPDATE sponsors
+SET package = 'platinum', amount = amount * 1.2
+WHERE sponsorId = 4 AND eventId = 110;
+
+-- vodafone closed its instagram page
+DELETE FROM sponsorSocialLink
+WHERE sponsorId = 1 AND socialLink = 'instagram.com/vodafone';
+
+-- Create Band Audit Table
+
+CREATE TABLE bandAudit
+(
+    bandId INT,
+    bandName VARCHAR(60),
+    genre VARCHAR(30),
+    formedYear INT,
+    managerName VARCHAR(60),
+    managerPhone VARCHAR(25),
+    Audit_msg VARCHAR(50),
+    Audit_date DATETIME
+);
+GO
+
+CREATE TRIGGER Trig_Band
+ON band
+FOR INSERT
+AS
+    INSERT INTO bandAudit
+    SELECT
+        i.bandId,
+        i.bandName,
+        i.genre,
+        i.formedYear,
+        i.managerName,
+        i.managerPhone,
+        'New band added',
+        GETDATE()
+    FROM inserted i;
+
+    PRINT 'Trigger successfully executed'
+GO
+
+-- testing the trigger
+INSERT INTO band VALUES (7, 'sun riders', 'rock', 2020, 'ali omar', '01300000007');
+SELECT * FROM bandAudit;
+
+-- ------------------------- MOHAMED KAREEM -------------------------
+
+-- QUERY 1: VENUE SCHEDULE
+-- Scenario: For venues in Cairo, show each event’s title, type, venue, hall, start time and duration in hours, ordered by start time.
+
+SELECT e.eventId, e.title, e.eventType,
+       v.name AS venueName, h.hallName,
+       e.startDatetime,
+       DATEDIFF(MINUTE, e.startDatetime, e.endDatetime) / 60.0
+           AS durationHours
+FROM event e
+JOIN venue v ON e.venueId = v.venueId
+JOIN venueHall h ON e.venueId = h.venueId
+                AND e.hallNo = h.hallNo
+WHERE v.city = 'cairo'
+ORDER BY e.startDatetime;
+GO
+
+-- QUERY 2: EVENTS NOT READY FOR SALE
+-- Scenario: Find events that have no ticket tiers in EVENT_TICKET_TYPE, so tickets cannot be offered yet.
+SELECT e.eventId, e.title, e.eventType, e.startDatetime
+FROM event e
+WHERE NOT EXISTS (
+    SELECT *
+    FROM eventTicketType t
+    WHERE t.eventId = e.eventId
+)
+ORDER BY e.startDatetime;
+GO
+
+-- QUERY 3: UNDERUSED HALLS
+-- Scenario: Show halls with fewer than two events, including halls with no events at all.
+SELECT v.name AS venueName, h.hallNo, h.hallName,
+       COUNT(e.eventId) AS eventCount
+FROM venueHall h
+JOIN venue v ON h.venueId = v.venueId
+LEFT JOIN event e ON h.venueId = e.venueId
+             AND h.hallNo = e.hallNo
+GROUP BY h.venueId, v.name, h.hallNo, h.hallName
+HAVING COUNT(e.eventId) < 2
+ORDER BY eventCount, v.name;
+GO
+
+-- QUERY 4: BUSY DAYS
+-- Scenario: Find pairs of different events at the same venue with overlapping times, so parking and security can prepare. Events in different halls may still overlap at the venue level.
+SELECT v.name AS venueName,
+       a.title AS firstEvent, a.hallNo AS firstHall,
+       a.startDatetime AS firstStart,
+       a.endDatetime AS firstEnd,
+       b.title AS secondEvent, b.hallNo AS secondHall,
+       b.startDatetime AS secondStart,
+       b.endDatetime AS secondEnd
+FROM event a
+JOIN event b ON a.venueId = b.venueId
+        AND a.eventId < b.eventId
+        AND a.startDatetime < b.endDatetime
+        AND b.startDatetime < a.endDatetime
+JOIN venue v ON a.venueId = v.venueId
+ORDER BY v.name, a.startDatetime;
+GO
+
+-- QUERY 5: UNDERSTAFFED EVENTS
+-- Scenario: Find events with a total number of assigned staff-shift hours below the average total staff-shift hours per event; an event with no assigned staff has 0 hours.
+SELECT e.eventId, e.title,
+       SUM(ISNULL(w.shiftHours, 0)) AS totalShiftHours
+FROM event e
+LEFT JOIN worksAt w ON e.eventId = w.eventId
+GROUP BY e.eventId, e.title
+HAVING SUM(ISNULL(w.shiftHours, 0)) <
+     (SELECT ISNULL(SUM(shiftHours), 0) * 1.0
+      FROM worksAt) / (SELECT COUNT(*) FROM event)
+ORDER BY totalShiftHours, e.title;
+GO
+
+--Mohamed Kareem Alter and Trigger--
+
+ALTER TABLE venue
+ADD CONSTRAINT CK_MK_VenueCapacity
+CHECK (totalCapacity > 0);
+
+ALTER TABLE venueHall
+ADD CONSTRAINT CK_MK_HallCapacity
+CHECK (capacity > 0);
+
+ALTER TABLE event
+ADD CONSTRAINT CK_MK_EventTime
+CHECK (endDatetime > startDatetime);
+
+ALTER TABLE employee
+ADD CONSTRAINT CK_MK_EmployeeSalary
+CHECK (salary >= 0);
+
+ALTER TABLE worksAt
+ADD CONSTRAINT CK_MK_WorkShiftHours
+CHECK (shiftHours > 0 AND shiftHours <= 12);
+GO
+
+
+CREATE TRIGGER trg_MK_PreventHallOverlap
+ON event
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    IF EXISTS (
+        SELECT *
+        FROM inserted i
+        JOIN event e ON i.venueId = e.venueId
+                    AND i.hallNo = e.hallNo
+                    AND i.eventId <> e.eventId
+                    AND i.startDatetime < e.endDatetime
+                    AND e.startDatetime < i.endDatetime
+    )
+    BEGIN
+        PRINT 'This hall is already booked at this time.';
+        ROLLBACK TRANSACTION;
+    END
+END;
+GO
