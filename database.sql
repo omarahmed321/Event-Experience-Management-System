@@ -1,7 +1,4 @@
 create database EEMS;
-GO
-use EEMS;
-GO
 
 -- ------------------------- TABLES -------------------------
 
