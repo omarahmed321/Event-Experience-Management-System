@@ -1495,12 +1495,12 @@ CHECK (shiftHours > 0 AND shiftHours <= 12);
 GO
 
 
--- Mohamed Kareem - Trigger
-
 IF OBJECT_ID('dbo.trg_MK_PreventHallOverlap', 'TR') IS NOT NULL
     DROP TRIGGER dbo.trg_MK_PreventHallOverlap;
 GO
 
+-- Prevent two events from using the SAME HALL at overlapping times.
+-- Different halls at the same venue are allowed to host events simultaneously.
 CREATE TRIGGER dbo.trg_MK_PreventHallOverlap
 ON dbo.event
 AFTER INSERT, UPDATE
@@ -1511,20 +1511,32 @@ BEGIN
         FROM inserted i
         JOIN dbo.event e
             ON i.venueId = e.venueId
-            AND i.hallNo = e.hallNo
-            AND i.eventId <> e.eventId
+           AND i.hallNo = e.hallNo
+           AND i.eventId <> e.eventId
         WHERE i.startDatetime < e.endDatetime
           AND e.startDatetime < i.endDatetime
     )
     BEGIN
-        RAISERROR (
-            'This hall is already booked at this time.',
-            16, 1
-        );
+        RAISERROR ('This hall is already booked at this time.', 16, 1);
         ROLLBACK TRANSACTION;
         RETURN;
     END
 END;
+GO
+
+-- TRIGGER TEST (run these commented statements separately in SSMS)
+-- Test 1: This event overlaps event 101 in Cairo Hall, hall 1.
+-- EXPECTED: An error appears and event 120 is NOT inserted.
+-- INSERT INTO event (eventId, title, eventType, startDatetime, endDatetime, venueId, hallNo)
+-- VALUES (120, 'overlap test', 'concert', '20270110 21:00', '20270110 22:00', 1, 1);
+-- SELECT * FROM event WHERE eventId = 120;
+
+-- Test 2: This event uses a free time in the same hall.
+-- EXPECTED: Insert succeeds. Remove the test record afterwards.
+-- INSERT INTO event (eventId, title, eventType, startDatetime, endDatetime, venueId, hallNo)
+-- VALUES (121, 'free hall test', 'concert', '20270111 12:00', '20270111 14:00', 1, 1);
+-- SELECT * FROM event WHERE eventId = 121;
+-- DELETE FROM event WHERE eventId = 121;
 GO
 
 -- ------------------------- SAIF ELDIN -------------------------
