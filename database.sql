@@ -1628,3 +1628,14 @@ BEGIN
     END
 END;
 GO
+
+-- testing the trigger
+-- an event that already ended in 2025
+INSERT INTO event VALUES (119, 'old fair', 'concert', '20250101 20:00', '20250101 23:00', 6, 1);
+-- rejected because old fair has already ended
+INSERT INTO rentsStall VALUES (1, 119, 'z1', 500);
+GO
+
+-- no stall was added for old fair
+SELECT * FROM rentsStall WHERE eventId = 119;
+GO
