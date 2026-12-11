@@ -1513,3 +1513,116 @@ BEGIN
     END
 END;
 GO
+
+-- ------------------------- SAIF ELDIN -------------------------
+
+-- ------------------------- ALTERS -------------------------
+
+-- 1. rating must stay between 0 and 5
+ALTER TABLE vendor ADD CONSTRAINT CK_S_VendorRating
+    CHECK (rating BETWEEN 0 AND 5);
+
+-- 2. a stall fee must be positive
+ALTER TABLE rentsStall ADD CONSTRAINT CK_S_StallFee
+    CHECK (fee > 0);
+
+-- 3. an average meal price cannot be negative
+ALTER TABLE foodVendor ADD CONSTRAINT CK_S_MealPrice
+    CHECK (avgMealPrice >= 0);
+
+-- 4. stock units cannot be negative
+ALTER TABLE merchVendor ADD CONSTRAINT CK_S_StockUnits
+    CHECK (stockUnits >= 0);
+
+-- 5. a phone number needs more than 20 characters
+ALTER TABLE vendor ALTER COLUMN contactPhone VARCHAR(25);
+
+-- ------------------------- QUERIES -------------------------
+
+-- QUERY 1: FLOOR PLAN
+-- Vendor name, stall number, event title, event date and fee for vendors rated 4 or more, highest fee first.
+SELECT v.companyName, r.stallNo, e.title, e.startDatetime, r.fee
+FROM vendor v
+JOIN rentsStall r ON r.vendorId = v.vendorId
+JOIN event      e ON e.eventId  = r.eventId
+WHERE v.rating >= 4
+ORDER BY r.fee DESC;
+
+-- QUERY 2: PAYOUT PROBLEMS
+-- Vendors with no payment method recorded. They cannot be paid or take cashless orders until it is fixed.
+SELECT v.vendorId, v.companyName, v.contactName
+FROM vendor v
+LEFT JOIN vendorPaymentMethod p ON p.vendorId = v.vendorId
+WHERE p.vendorId IS NULL
+ORDER BY v.vendorId;
+
+-- QUERY 3: STALL INCOME
+-- Number of stalls and total stall fees for every event, including events with no vendors, showing only events earning more than 2000.
+SELECT e.eventId, e.title,
+       COUNT(r.vendorId) AS stallCount,
+       SUM(r.fee)        AS totalFees
+FROM event e
+LEFT JOIN rentsStall r ON r.eventId = e.eventId
+GROUP BY e.eventId, e.title
+HAVING SUM(r.fee) > 2000
+ORDER BY totalFees DESC;
+
+-- QUERY 4: ZONE PLANNING
+-- Food vendors and merch vendors side by side, showing who is food only, merch only, or both.
+SELECT v.vendorId, v.companyName,
+       CASE WHEN f.vendorId IS NOT NULL AND m.vendorId IS NOT NULL THEN 'both'
+            WHEN f.vendorId IS NOT NULL THEN 'food only'
+            ELSE 'merch only' END AS vendorType,
+       f.cuisine, m.isOfficialMerch
+FROM vendor v
+LEFT JOIN foodVendor  f ON f.vendorId = v.vendorId
+LEFT JOIN merchVendor m ON m.vendorId = v.vendorId
+WHERE f.vendorId IS NOT NULL OR m.vendorId IS NOT NULL
+ORDER BY vendorType, v.vendorId;
+
+-- QUERY 5: COMPETITION CHECK
+-- Pairs of food vendors with the same cuisine at the same event, so organizers avoid placing competitors together.
+SELECT e.eventId, e.title, f1.cuisine,
+       v1.companyName AS vendor1, r1.stallNo AS stall1,
+       v2.companyName AS vendor2, r2.stallNo AS stall2
+FROM foodVendor f1
+JOIN foodVendor  f2 ON f1.cuisine = f2.cuisine AND f1.vendorId < f2.vendorId
+JOIN rentsStall  r1 ON r1.vendorId = f1.vendorId
+JOIN rentsStall  r2 ON r2.vendorId = f2.vendorId AND r2.eventId = r1.eventId
+JOIN vendor v1 ON v1.vendorId = f1.vendorId
+JOIN vendor v2 ON v2.vendorId = f2.vendorId
+JOIN event  e  ON e.eventId   = r1.eventId
+ORDER BY e.eventId, f1.cuisine;
+
+-- QUERY 6: AFFORDABLE VEGAN OPTIONS
+-- Food vendors that offer a vegan option and whose average meal price is below the average of all food vendors.
+SELECT v.vendorId, v.companyName, f.cuisine, f.avgMealPrice
+FROM foodVendor f
+JOIN vendor v ON v.vendorId = f.vendorId
+JOIN foodVendorDietaryOption d ON d.vendorId = f.vendorId
+WHERE d.dietaryOption = 'vegan'
+  AND f.avgMealPrice < (SELECT AVG(avgMealPrice) FROM foodVendor)
+ORDER BY f.avgMealPrice;
+
+GO
+
+-- ------------------------- TRIGGER -------------------------
+
+-- Blocks renting a stall for an event that has already ended.
+CREATE TRIGGER trg_S_NoStallAfterEvent
+ON rentsStall
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM inserted i
+        JOIN event e ON e.eventId = i.eventId
+        WHERE e.endDatetime < GETDATE()
+    )
+    BEGIN
+        PRINT 'This event has already ended, so no stall can be rented for it.';
+        ROLLBACK TRANSACTION;
+    END
+END;
+GO
