@@ -1495,23 +1495,34 @@ CHECK (shiftHours > 0 AND shiftHours <= 12);
 GO
 
 
-CREATE TRIGGER trg_MK_PreventHallOverlap
-ON event
+-- Mohamed Kareem - Trigger
+
+IF OBJECT_ID('dbo.trg_MK_PreventHallOverlap', 'TR') IS NOT NULL
+    DROP TRIGGER dbo.trg_MK_PreventHallOverlap;
+GO
+
+CREATE TRIGGER dbo.trg_MK_PreventHallOverlap
+ON dbo.event
 AFTER INSERT, UPDATE
 AS
 BEGIN
     IF EXISTS (
-        SELECT *
+        SELECT 1
         FROM inserted i
-        JOIN event e ON i.venueId = e.venueId
-                    AND i.hallNo = e.hallNo
-                    AND i.eventId <> e.eventId
-                    AND i.startDatetime < e.endDatetime
-                    AND e.startDatetime < i.endDatetime
+        JOIN dbo.event e
+            ON i.venueId = e.venueId
+            AND i.hallNo = e.hallNo
+            AND i.eventId <> e.eventId
+        WHERE i.startDatetime < e.endDatetime
+          AND e.startDatetime < i.endDatetime
     )
     BEGIN
-        PRINT 'This hall is already booked at this time.';
+        RAISERROR (
+            'This hall is already booked at this time.',
+            16, 1
+        );
         ROLLBACK TRANSACTION;
+        RETURN;
     END
 END;
 GO
