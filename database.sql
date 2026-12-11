@@ -1662,3 +1662,54 @@ GO
 -- no stall was added for old fair
 SELECT * FROM rentsStall WHERE eventId = 119;
 GO
+
+-- ------------------------- VIEWS -------------------------
+
+-- omar: every conference talk with its speaker and time
+create view vwConferenceTalks as
+select event.title, speaker.fname + ' ' + speaker.lname as speakerName, features.talkTitle, features.slotTime
+from features
+join event on features.conferenceId = event.eventId
+join speaker on features.speakerId = speaker.speakerId;
+GO
+
+-- youssef: every paid booking with the attendee and the total paid
+create view vwPaidBookings as
+select attendee.fname + ' ' + attendee.lname as attendeeName, event.title, booking.tier, booking.quantity * booking.unitPrice as totalPaid
+from booking
+join attendee on booking.attendeeId = attendee.attendeeId
+join event on booking.eventId = event.eventId
+where booking.status = 'paid';
+GO
+
+-- mohamed: every event with its venue and hall
+create view vwEventSchedule as
+select event.title, event.eventType, venue.name as venueName, venueHall.hallName, event.startDatetime, event.endDatetime
+from event
+join venue on event.venueId = venue.venueId
+join venueHall on event.venueId = venueHall.venueId and event.hallNo = venueHall.hallNo;
+GO
+
+-- saif: every rented stall with its vendor and event
+create view vwVendorStalls as
+select vendor.companyName, event.title, rentsStall.stallNo, rentsStall.fee
+from rentsStall
+join vendor on rentsStall.vendorId = vendor.vendorId
+join event on rentsStall.eventId = event.eventId;
+GO
+
+-- mustafa: the running order of every concert
+create view vwConcertLineup as
+select event.title, band.bandName, performs.setOrder, performs.setTime
+from performs
+join event on performs.concertId = event.eventId
+join band on performs.bandId = band.bandId;
+GO
+
+-- testing the views
+select * from vwConferenceTalks order by slotTime;
+select * from vwPaidBookings order by totalPaid desc;
+select * from vwEventSchedule order by startDatetime;
+select * from vwVendorStalls order by fee desc;
+select * from vwConcertLineup order by title, setOrder;
+GO
